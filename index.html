@@ -1,0 +1,784 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Liquid Life</title>
+<meta name="claude:viewport-fit-sides" content="cover" />
+<meta name="claude:search" content="A scroll-driven 3D website for Liquid Life, a cold-pressed gut-health juice brand. The camera flies through a WebGL world as you scroll: a glowing bottle, a swirling field of live cultures, six orbiting ingredient orbs, a pulsing helix and a shelf of three products. Also known as a juice brand landing page, a gut health website, a Three.js scrollytelling site or a wellness product page." />
+<meta name="description" content="Cold-pressed, live-cultured juice built around what your gut actually does with it." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,500;9..144,700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --ink:#f4f6f2;
+    --ink-dim:#9aa89a;
+    --paper:#05070a;
+    --lime:#b9ff3d;
+    --citrus:#ffd23f;
+    --beet:#ff2e6a;
+    --deep:#0a1f1a;
+    --gutter:16px;
+    --display:"Fraunces",Georgia,serif;
+    --body:"Inter",ui-sans-serif,system-ui,sans-serif;
+  }
+  :root[data-theme="light"]{ --ink:#0b1210; --paper:#f6f7f3; --ink-dim:#5c6b5c; }
+
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{ -webkit-text-size-adjust:100%; overflow-x:clip; }
+  body{
+    background:var(--paper);
+    color:var(--ink);
+    font-family:var(--body);
+    overflow-x:hidden;
+    line-height:1.5;
+    -webkit-font-smoothing:antialiased;
+  }
+
+  /* ---------- WebGL canvas sits behind everything ---------- */
+  #gl{position:fixed;inset:0;width:100%;height:100%;z-index:0;display:block}
+  #grain{
+    position:fixed;inset:0;z-index:1;pointer-events:none;opacity:.14;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/></filter><rect width='160' height='160' filter='url(%23n)' opacity='.5'/></svg>");
+    mix-blend-mode:overlay;
+  }
+  #vignette{
+    position:fixed;inset:0;z-index:1;pointer-events:none;
+    background:radial-gradient(130% 90% at 50% 45%, transparent 35%, rgba(0,0,0,.72) 100%);
+  }
+  /* keeps left-aligned copy readable over whatever the camera is flying past */
+  #scrim{
+    position:fixed;inset:0;z-index:1;pointer-events:none;
+    background:linear-gradient(90deg, rgba(5,7,10,.78) 0%, rgba(5,7,10,.42) 34%, transparent 62%);
+    opacity:0;transition:opacity .6s ease;
+  }
+  #scrim.on{opacity:1}
+
+  /* ---------- chrome ---------- */
+  header{
+    position:fixed;top:0;left:0;right:0;z-index:20;
+    display:flex;align-items:center;justify-content:space-between;
+    padding-block:18px;
+    padding-left:max(16px, env(safe-area-inset-left, 0px));
+    padding-right:max(16px, env(safe-area-inset-right, 0px));
+    mix-blend-mode:difference;
+  }
+  .wordmark{
+    font-family:var(--display);font-weight:700;font-size:19px;letter-spacing:-.02em;
+    display:flex;align-items:center;gap:9px;color:#fff;
+  }
+  .drop{width:11px;height:14px;background:#fff;border-radius:0 100% 60% 100% / 0 60% 100% 100%;transform:rotate(-45deg)}
+  nav{display:flex;gap:26px;font-size:13px;letter-spacing:.01em;color:#fff}
+  nav a{color:inherit;text-decoration:none;opacity:.75;transition:opacity .25s}
+  nav a:hover{opacity:1}
+  @media (max-width:720px){ nav{display:none} }
+
+  .scroll-hint{
+    position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:20;
+    font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--ink-dim);
+    transition:opacity .5s;
+  }
+  .scroll-hint span{display:block;width:1px;height:28px;margin:10px auto 0;
+    background:linear-gradient(var(--ink-dim),transparent);}
+
+  /* ---------- scroll stage ---------- */
+  main{position:relative;z-index:10}
+  section{
+    min-height:110svh;
+    display:flex;align-items:center;
+    padding-left:max(16px, env(safe-area-inset-left, 0px));
+    padding-right:max(16px, env(safe-area-inset-right, 0px));
+    position:relative;
+  }
+  .inner{width:100%;max-width:1120px;margin:0 auto}
+  .fade{opacity:0;transform:translateY(26px);transition:opacity .9s cubic-bezier(.2,.7,.3,1),transform .9s cubic-bezier(.2,.7,.3,1);will-change:opacity,transform}
+  .fade.in{opacity:1;transform:none}
+
+  .eyebrow{
+    font-size:11px;letter-spacing:.26em;text-transform:uppercase;color:var(--lime);
+    margin-bottom:20px;
+  }
+  h1{
+    font-family:var(--display);font-weight:300;
+    font-size:clamp(3rem,12vw,9.5rem);
+    line-height:.88;letter-spacing:-.045em;
+  }
+  h1 em{font-style:italic;font-weight:500;color:var(--lime)}
+  h2{
+    font-family:var(--display);font-weight:300;
+    font-size:clamp(2.1rem,6.2vw,4.6rem);
+    line-height:1;letter-spacing:-.035em;
+  }
+  h2 em{font-style:italic;font-weight:500}
+  .lead{
+    font-size:clamp(1rem,1.5vw,1.2rem);color:var(--ink-dim);
+    max-width:46ch;margin-top:26px;
+  }
+
+  /* hero */
+  #hero .inner{text-align:center;position:relative}
+  #hero::before{
+    content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+    background:radial-gradient(58% 46% at 50% 50%, rgba(3,8,6,.74), rgba(3,8,6,.4) 58%, transparent 80%);
+  }
+  #hero .lead{margin-left:auto;margin-right:auto}
+  .cta-row{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:40px}
+  .btn{
+    display:inline-flex;align-items:center;gap:9px;
+    padding:15px 28px;border-radius:999px;
+    font-size:14px;font-weight:600;text-decoration:none;
+    border:1px solid transparent;transition:transform .2s,background .2s,border-color .2s;
+  }
+  .btn-main{background:var(--lime);color:#06100a}
+  .btn-main:hover{transform:translateY(-2px)}
+  .btn-ghost{border-color:rgba(255,255,255,.26);color:var(--ink)}
+  .btn-ghost:hover{border-color:var(--lime);color:var(--lime)}
+  :root[data-theme="light"] .btn-ghost{border-color:rgba(0,0,0,.2)}
+
+  /* big stat */
+  .stat{display:flex;align-items:baseline;gap:18px;flex-wrap:wrap}
+  .stat-n{
+    font-family:var(--display);font-weight:300;
+    font-size:clamp(5rem,20vw,16rem);line-height:.8;letter-spacing:-.06em;
+    background:linear-gradient(100deg,var(--lime),var(--citrus) 60%,var(--beet));
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+  }
+  .stat-t{font-size:13px;letter-spacing:.18em;text-transform:uppercase;color:#cfdcc8;
+    max-width:24ch;line-height:1.75;padding-bottom:10px}
+
+  /* ingredients */
+  .ing-grid{display:grid;gap:1px;margin-top:54px;background:rgba(255,255,255,.1);
+    grid-template-columns:repeat(auto-fit,minmax(170px,1fr));border:1px solid rgba(255,255,255,.1)}
+  .ing{background:rgba(6,10,9,.72);padding:26px 22px;backdrop-filter:blur(14px)}
+  :root[data-theme="light"] .ing{background:rgba(255,255,255,.72)}
+  .ing .dot{width:30px;height:30px;border-radius:999px;margin-bottom:18px;
+    box-shadow:0 0 34px -4px currentColor;background:currentColor}
+  .ing h3{font-family:var(--display);font-weight:500;font-size:1.22rem;letter-spacing:-.02em;margin-bottom:7px}
+  .ing p{font-size:13.5px;color:var(--ink-dim);line-height:1.55}
+
+  /* products */
+  .prods{display:grid;gap:18px;margin-top:54px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+  .prod{
+    border:1px solid rgba(255,255,255,.12);border-radius:20px;overflow:hidden;
+    background:rgba(6,10,9,.6);backdrop-filter:blur(14px);
+    transition:transform .35s cubic-bezier(.2,.7,.3,1),border-color .35s;
+  }
+  :root[data-theme="light"] .prod{background:rgba(255,255,255,.7)}
+  .prod:hover{transform:translateY(-7px);border-color:rgba(185,255,61,.5)}
+  .swatch{height:188px;position:relative;overflow:hidden}
+  .swatch::after{content:"";position:absolute;inset:0;
+    background:radial-gradient(70% 55% at 50% 118%, rgba(255,255,255,.4), transparent 70%)}
+  .prod-body{padding:22px}
+  .prod h3{font-family:var(--display);font-weight:500;font-size:1.45rem;letter-spacing:-.02em}
+  .prod .note{font-size:13px;color:var(--ink-dim);margin:8px 0 16px;min-height:38px}
+  .price{display:flex;justify-content:space-between;align-items:center;
+    font-size:13px;color:var(--ink-dim);border-top:1px solid rgba(255,255,255,.1);padding-top:14px}
+  .price b{font-size:19px;color:var(--ink);font-weight:600}
+
+  /* closing */
+  #close{min-height:100svh;text-align:center}
+  #close .inner{display:flex;flex-direction:column;align-items:center}
+  footer{
+    position:relative;z-index:10;border-top:1px solid rgba(255,255,255,.1);
+    padding-block:34px;
+    padding-left:max(16px, env(safe-area-inset-left, 0px));
+    padding-right:max(16px, env(safe-area-inset-right, 0px));
+    display:flex;gap:16px;justify-content:space-between;
+    flex-wrap:wrap;font-size:12.5px;color:var(--ink-dim);
+    background:var(--paper);
+  }
+  footer a{color:inherit;text-decoration:none}
+  footer a:hover{color:var(--lime)}
+
+  @media (max-width:430px){
+    .btn{padding:14px 20px;font-size:13.5px}
+    .cta-row{gap:9px}
+  }
+
+  @media (prefers-reduced-motion:reduce){
+    .fade{opacity:1;transform:none;transition:none}
+    html{scroll-behavior:auto}
+  }
+</style>
+</head>
+<body>
+
+<canvas id="gl"></canvas>
+<div id="scrim"></div>
+<div id="vignette"></div>
+<div id="grain"></div>
+
+<header>
+  <div class="wordmark"><i class="drop"></i>Liquid Life</div>
+  <nav>
+    <a href="#inside">Inside</a>
+    <a href="#ingredients">Ingredients</a>
+    <a href="#science">Science</a>
+    <a href="#shop">Shop</a>
+  </nav>
+</header>
+
+<main>
+
+  <section id="hero">
+    <div class="inner fade">
+      <p class="eyebrow">Cold pressed &middot; Live cultured</p>
+      <h1>Gut health,<br /><em>bottled.</em></h1>
+      <p class="lead">Six raw ingredients, thirty billion live cultures, and nothing that needs a label to explain it. Pressed on Tuesday, drunk by Friday.</p>
+      <div class="cta-row">
+        <a class="btn btn-main" href="#shop">Start your first week</a>
+        <a class="btn btn-ghost" href="#science">How it works</a>
+      </div>
+    </div>
+  </section>
+
+  <section id="inside">
+    <div class="inner fade">
+      <p class="eyebrow">What is actually in there</p>
+      <div class="stat">
+        <div class="stat-n">30B</div>
+        <div class="stat-t">Live cultures in every 330ml bottle</div>
+      </div>
+      <p class="lead">Most shelf juice is pasteurised twice and sits for months. Ours is pressed cold, cultured for eighteen hours, and never heated. That is the whole trick, and it is why it has to be delivered cold.</p>
+    </div>
+  </section>
+
+  <section id="ingredients">
+    <div class="inner fade">
+      <p class="eyebrow">Six ingredients</p>
+      <h2>Everything earns<br /><em>its place.</em></h2>
+      <div class="ing-grid">
+        <div class="ing" style="color:#b9ff3d"><div class="dot"></div><h3>Cold-pressed celery</h3><p>The base. Hydrating, mineral heavy, and it carries the rest without tasting like a lawn.</p></div>
+        <div class="ing" style="color:#ffd23f"><div class="dot"></div><h3>Raw ginger</h3><p>Pressed with the skin on. Moves things along and gives the finish its heat.</p></div>
+        <div class="ing" style="color:#ff8a2b"><div class="dot"></div><h3>Fresh turmeric</h3><p>Root, not powder, with a crack of black pepper so your body can use it.</p></div>
+        <div class="ing" style="color:#ff2e6a"><div class="dot"></div><h3>Beetroot</h3><p>Nitrates for blood flow, and the reason one of the three bottles is that colour.</p></div>
+        <div class="ing" style="color:#5ee6c6"><div class="dot"></div><h3>Water kefir</h3><p>Where the thirty billion come from. Eighteen hours, room temperature, nothing rushed.</p></div>
+        <div class="ing" style="color:#e8f3d0"><div class="dot"></div><h3>Lemon</h3><p>Whole fruit, pith included. Brightens it and keeps the pH where the cultures like it.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="science">
+    <div class="inner fade">
+      <p class="eyebrow">The boring part, briefly</p>
+      <h2>Your gut has its own<br /><em>nervous system.</em></h2>
+      <p class="lead">Around five hundred million neurons line the gut wall, wired straight to the brain by the vagus nerve. Which is the dull mechanical reason a bad week of eating shows up as a bad week of thinking. We are not claiming to fix that. We are claiming to be the easiest good decision in your fridge.</p>
+    </div>
+  </section>
+
+  <section id="shop">
+    <div class="inner fade">
+      <p class="eyebrow">Three to start</p>
+      <h2>Pick your <em>morning.</em></h2>
+      <div class="prods">
+        <div class="prod">
+          <div class="swatch" style="background:linear-gradient(165deg,#d9ff6b,#5fbf3a 55%,#10351f)"></div>
+          <div class="prod-body">
+            <h3>Morning Green</h3>
+            <p class="note">Celery, lemon, ginger. The plain one, and the one people reorder.</p>
+            <div class="price"><span>6 bottles</span><b>$42</b></div>
+          </div>
+        </div>
+        <div class="prod">
+          <div class="swatch" style="background:linear-gradient(165deg,#ff6b9c,#d6114b 55%,#3d0417)"></div>
+          <div class="prod-body">
+            <h3>Reset Red</h3>
+            <p class="note">Beetroot and lemon. Earthy, deep, and best cold enough to hurt.</p>
+            <div class="price"><span>6 bottles</span><b>$44</b></div>
+          </div>
+        </div>
+        <div class="prod">
+          <div class="swatch" style="background:linear-gradient(165deg,#ffe066,#f59a0b 55%,#4a2404)"></div>
+          <div class="prod-body">
+            <h3>Calm Gold</h3>
+            <p class="note">Turmeric, pepper, kefir. The evening one. Warmer, softer finish.</p>
+            <div class="price"><span>6 bottles</span><b>$46</b></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="close">
+    <div class="inner fade">
+      <h2>Two weeks is<br /><em>enough to tell.</em></h2>
+      <p class="lead">Delivered cold on Tuesday mornings. Pause or cancel from the first email, no call, no form.</p>
+      <div class="cta-row"><a class="btn btn-main" href="#shop">Start your first week</a></div>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <span>&copy; 2026 Liquid Life</span>
+  <span><a href="#ingredients">Ingredients</a> &middot; <a href="#science">Science</a> &middot; <a href="#shop">Shop</a></span>
+  <span>Pressed in Orange County, California</span>
+</footer>
+
+<div class="scroll-hint" id="hint">Scroll<span></span></div>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const canvas  = document.getElementById('gl');
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias:true, alpha:false, powerPreference:'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.setClearColor(0x05070a, 1);
+
+const scene  = new THREE.Scene();
+scene.fog    = new THREE.FogExp2(0x05070a, 0.0132);
+const camera = new THREE.PerspectiveCamera(52, innerWidth/innerHeight, 0.1, 600);
+
+const mobile = innerWidth < 760;
+
+/* ------------------------------------------------------------------ *
+ *  Section anchors. The camera flies from one to the next on scroll.  *
+ * ------------------------------------------------------------------ */
+const Z = { bottle:0, micro:-46, ring:-92, helix:-138, shelf:-184, out:-228 };
+
+/* ------------------------------------------------------------------ *
+ *  1. Backdrop. A huge inward sphere whose gradient shifts with scroll *
+ * ------------------------------------------------------------------ */
+const skyUniforms = {
+  uProg:{ value:0 },
+  uTime:{ value:0 },
+  uA:{ value:new THREE.Color('#0b2a1e') },
+  uB:{ value:new THREE.Color('#05070a') }
+};
+const sky = new THREE.Mesh(
+  new THREE.SphereGeometry(300, 48, 32),
+  new THREE.ShaderMaterial({
+    side:THREE.BackSide, depthWrite:false, uniforms:skyUniforms,
+    vertexShader:`
+      varying vec3 vPos;
+      void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader:`
+      uniform vec3 uA; uniform vec3 uB; uniform float uProg; uniform float uTime;
+      varying vec3 vPos;
+      void main(){
+        vec3 d = normalize(vPos);
+        float h = d.y * 0.5 + 0.5;
+        float band = smoothstep(0.1, 0.95, h + sin(d.x*2.2 + uTime*0.06)*0.06);
+        vec3 col = mix(uB, uA, band);
+        // a warm bloom that drifts across as you scroll
+        float glow = smoothstep(0.82, 0.0, distance(d.xy, vec2(sin(uProg*6.28)*0.45, -0.1)));
+        col += glow * mix(vec3(0.05,0.18,0.07), vec3(0.22,0.05,0.10), uProg) * 1.3;
+        gl_FragColor = vec4(col, 1.0);
+      }`
+  })
+);
+sky.frustumCulled = false;
+scene.add(sky);
+
+/* ------------------------------------------------------------------ *
+ *  2. The hero bottle. Lathe silhouette + animated liquid inside.      *
+ * ------------------------------------------------------------------ */
+function bottleProfile(){
+  // x = radius, y = height. Shoulders, neck, lip.
+  const pts = [
+    [0.00,-1.30],[0.62,-1.30],[0.66,-1.24],[0.66,-0.10],
+    [0.64, 0.28],[0.50, 0.60],[0.30, 0.82],[0.24, 0.95],
+    [0.24, 1.26],[0.29, 1.30],[0.29, 1.38],[0.00, 1.38]
+  ];
+  return pts.map(p => new THREE.Vector2(p[0], p[1]));
+}
+
+const glassMat = new THREE.ShaderMaterial({
+  transparent:true, side:THREE.DoubleSide, depthWrite:false,
+  uniforms:{ uTime:{value:0}, uTint:{ value:new THREE.Color('#9fe8c8') } },
+  vertexShader:`
+    varying vec3 vN; varying vec3 vV;
+    void main(){
+      vec4 wp = modelMatrix * vec4(position,1.0);
+      vN = normalize(mat3(modelMatrix) * normal);
+      vV = normalize(cameraPosition - wp.xyz);
+      gl_Position = projectionMatrix * viewMatrix * wp;
+    }`,
+  fragmentShader:`
+    uniform vec3 uTint; uniform float uTime;
+    varying vec3 vN; varying vec3 vV;
+    void main(){
+      float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.4);
+      float sheen = pow(max(dot(normalize(vN), normalize(vec3(0.5,0.8,0.6))), 0.0), 18.0);
+      vec3 col = uTint * (0.16 + f*0.95) + vec3(sheen)*0.65;
+      gl_FragColor = vec4(col, clamp(f*0.92 + sheen*0.5 + 0.1, 0.0, 1.0));
+    }`
+});
+
+const liquidMat = new THREE.ShaderMaterial({
+  uniforms:{ uTime:{value:0}, uTop:{value:new THREE.Color('#d7ff6a')}, uBot:{value:new THREE.Color('#0d6b3f')} },
+  vertexShader:`
+    varying vec2 vUv; varying vec3 vP;
+    void main(){ vUv = uv; vP = position;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+  fragmentShader:`
+    uniform float uTime; uniform vec3 uTop; uniform vec3 uBot;
+    varying vec2 vUv; varying vec3 vP;
+    void main(){
+      float g = clamp(vUv.y, 0.0, 1.0);
+      // slow caustic ripple travelling up the column
+      float r = sin(vP.y*9.0 - uTime*1.4 + vP.x*5.0)*0.5 + 0.5;
+      float r2 = sin(vP.y*21.0 + uTime*0.9)*0.5 + 0.5;
+      vec3 col = mix(uBot, uTop, g);
+      col += (r*0.14 + r2*0.07) * vec3(0.7,1.0,0.45);
+      gl_FragColor = vec4(col, 1.0);
+    }`
+});
+
+function makeBottle(tint, top, bot){
+  const g = new THREE.Group();
+  const glass = new THREE.Mesh(new THREE.LatheGeometry(bottleProfile(), 72), glassMat.clone());
+  glass.material.uniforms.uTint.value = new THREE.Color(tint);
+  g.add(glass);
+
+  // sits strictly inside the glass silhouette, filled to just below the shoulder
+  const liq = new THREE.Mesh(new THREE.CylinderGeometry(0.555, 0.555, 1.50, 56, 1, false), liquidMat.clone());
+  liq.material.uniforms.uTop.value = new THREE.Color(top);
+  liq.material.uniforms.uBot.value = new THREE.Color(bot);
+  liq.position.y = -0.52;
+  g.add(liq);
+
+  const cap = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.305, 0.305, 0.17, 40),
+    new THREE.MeshBasicMaterial({ color:0x0d1512 })
+  );
+  cap.position.y = 1.335;
+  g.add(cap);
+  return g;
+}
+
+const hero = makeBottle('#9fe8c8', '#d7ff6a', '#0d6b3f');
+hero.position.set(0, 0, Z.bottle);
+hero.scale.setScalar(1.18);
+scene.add(hero);
+
+/* ------------------------------------------------------------------ *
+ *  3. Microbiome. A swirling additive particle volume you fly through. *
+ * ------------------------------------------------------------------ */
+const COUNT = mobile ? 2600 : 7000;
+const pPos = new Float32Array(COUNT*3);
+const pCol = new Float32Array(COUNT*3);
+const pSeed = new Float32Array(COUNT);
+const cA = new THREE.Color('#b9ff3d'), cB = new THREE.Color('#5ee6c6'), cC = new THREE.Color('#ff2e6a');
+
+for (let i=0;i<COUNT;i++){
+  const t = Math.random()*Math.PI*2;
+  const rad = 2.2 + Math.pow(Math.random(), 0.65)*11;
+  const zz  = Z.micro + (Math.random()-0.5)*54;
+  pPos[i*3]   = Math.cos(t)*rad;
+  pPos[i*3+1] = Math.sin(t)*rad*0.72;
+  pPos[i*3+2] = zz;
+  pSeed[i]    = Math.random();
+  const m = Math.random();
+  const c = m < 0.5 ? cA.clone().lerp(cB, m*2) : cB.clone().lerp(cC, (m-0.5)*2);
+  pCol[i*3] = c.r; pCol[i*3+1] = c.g; pCol[i*3+2] = c.b;
+}
+const pGeo = new THREE.BufferGeometry();
+pGeo.setAttribute('position', new THREE.BufferAttribute(pPos,3));
+pGeo.setAttribute('color',    new THREE.BufferAttribute(pCol,3));
+pGeo.setAttribute('aSeed',    new THREE.BufferAttribute(pSeed,1));
+
+const micro = new THREE.Points(pGeo, new THREE.ShaderMaterial({
+  transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
+  uniforms:{ uTime:{value:0}, uPx:{ value: Math.min(devicePixelRatio,2) } },
+  vertexShader:`
+    attribute float aSeed; varying vec3 vC; varying float vF;
+    uniform float uTime; uniform float uPx;
+    void main(){
+      vC = color;
+      vec3 p = position;
+      float s = aSeed * 6.2831;
+      p.x += sin(uTime*0.35 + s) * (1.1 + aSeed*2.0);
+      p.y += cos(uTime*0.28 + s*1.7) * (0.9 + aSeed*1.8);
+      p.z += sin(uTime*0.21 + s*0.6) * 1.4;
+      vec4 mv = modelViewMatrix * vec4(p,1.0);
+      vF = 1.0 - smoothstep(10.0, 95.0, -mv.z);
+      gl_PointSize = (1.6 + aSeed*4.2) * uPx * (34.0 / max(-mv.z, 1.0));
+      gl_Position = projectionMatrix * mv;
+    }`,
+  fragmentShader:`
+    varying vec3 vC; varying float vF;
+    void main(){
+      float d = length(gl_PointCoord - 0.5);
+      if (d > 0.5) discard;
+      float a = smoothstep(0.5, 0.02, d);
+      gl_FragColor = vec4(vC, a * vF * 0.9);
+    }`,
+  vertexColors:true
+}));
+micro.frustumCulled = false;
+scene.add(micro);
+
+/* ------------------------------------------------------------------ *
+ *  4. Ingredient ring. Six glowing orbs you pass through the middle of.*
+ * ------------------------------------------------------------------ */
+const ING = ['#b9ff3d','#ffd23f','#ff8a2b','#ff2e6a','#5ee6c6','#e8f3d0'];
+const ring = new THREE.Group();
+ring.position.z = Z.ring;
+ING.forEach((hex, i) => {
+  const a = (i/ING.length) * Math.PI*2;
+  const orb = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(1.25, mobile ? 2 : 3),
+    new THREE.ShaderMaterial({
+      uniforms:{ uC:{ value:new THREE.Color(hex) }, uTime:{value:0}, uOff:{value:i} },
+      vertexShader:`
+        varying vec3 vN; varying vec3 vV;
+        uniform float uTime; uniform float uOff;
+        void main(){
+          vec3 p = position;
+          p += normal * sin(uTime*1.1 + uOff + position.y*3.0) * 0.045;
+          vec4 wp = modelMatrix * vec4(p,1.0);
+          vN = normalize(mat3(modelMatrix) * normal);
+          vV = normalize(cameraPosition - wp.xyz);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }`,
+      fragmentShader:`
+        uniform vec3 uC; varying vec3 vN; varying vec3 vV;
+        void main(){
+          float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0);
+          float lam = max(dot(normalize(vN), normalize(vec3(0.4,0.9,0.5))), 0.0);
+          gl_FragColor = vec4(uC * (0.32 + lam*0.75 + f*1.25), 1.0);
+        }`
+    })
+  );
+  orb.position.set(Math.cos(a)*7.4, Math.sin(a)*7.4*0.8, Math.sin(a*2)*2.2);
+  orb.userData.a = a;
+  ring.add(orb);
+});
+scene.add(ring);
+
+/* ------------------------------------------------------------------ *
+ *  5. The helix. A long iridescent tube, the "gut nervous system".     *
+ * ------------------------------------------------------------------ */
+const helixPts = [];
+for (let i=0;i<=190;i++){
+  const t = i/190;
+  const a = t * Math.PI * 7.5;
+  helixPts.push(new THREE.Vector3(
+    Math.cos(a) * (3.3 + Math.sin(t*5.0)*1.3),
+    Math.sin(a) * (3.3 + Math.cos(t*4.0)*1.3),
+    Z.helix + 26 - t*52
+  ));
+}
+const helix = new THREE.Mesh(
+  new THREE.TubeGeometry(new THREE.CatmullRomCurve3(helixPts), mobile?220:420, 0.145, 9, false),
+  new THREE.ShaderMaterial({
+    uniforms:{ uTime:{value:0} },
+    vertexShader:`
+      varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+      void main(){
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position,1.0);
+        vN = normalize(mat3(modelMatrix) * normal);
+        vV = normalize(cameraPosition - wp.xyz);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader:`
+      uniform float uTime; varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+      void main(){
+        float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 1.7);
+        // a pulse of signal running the length of the tube
+        float pulse = pow(abs(sin(vUv.x*30.0 - uTime*2.2)), 14.0);
+        vec3 base = mix(vec3(0.07,0.42,0.33), vec3(0.72,1.0,0.24), vUv.x);
+        vec3 col = base * (0.35 + f*1.5) + vec3(0.85,1.0,0.6) * pulse * 1.7;
+        gl_FragColor = vec4(col, 1.0);
+      }`
+  })
+);
+scene.add(helix);
+
+/* ------------------------------------------------------------------ *
+ *  6. The shelf. Three bottles the camera slides past.                 *
+ * ------------------------------------------------------------------ */
+const shelf = new THREE.Group();
+shelf.position.z = Z.shelf;
+[
+  ['#9fe8c8','#d9ff6b','#10351f', -4.4],
+  ['#ffb3cb','#ff6b9c','#3d0417',  0.0],
+  ['#ffe9ad','#ffe066','#4a2404',  4.4]
+].forEach(([tint, top, bot, x]) => {
+  const b = makeBottle(tint, top, bot);
+  b.position.set(x, 0, 0);
+  b.scale.setScalar(1.55);
+  shelf.add(b);
+});
+scene.add(shelf);
+
+/* ------------------------------------------------------------------ *
+ *  Camera path                                                        *
+ * ------------------------------------------------------------------ */
+/* One pose per section, in document order. The scroll fraction each pose
+   belongs to is measured from the real DOM, so the camera always arrives
+   exactly when its section is centred, at any viewport size. */
+const SECTIONS = ['hero','inside','ingredients','science','shop','close'];
+const POSES = [
+  { pos:[ 0.0, 0.25,  8.2       ], look:[ 0.0, 0.05, Z.bottle   ] },
+  { pos:[ 0.0, 0.00,  Z.micro+15], look:[ 0.0, 0.00, Z.micro-12 ] },
+  { pos:[ 0.0, 1.10,  Z.ring+15 ], look:[ 0.0, 0.00, Z.ring     ] },
+  { pos:[ 8.0, 1.20,  Z.helix+9 ], look:[-2.5, 0.00, Z.helix-2  ] },
+  { pos:[ 0.0, 0.10,  Z.shelf+8 ], look:[-2.6, 0.05, Z.shelf    ] },
+  { pos:[ 0.0, 1.20,  Z.out+20  ], look:[ 0.0, 0.00, Z.out-18   ] }
+];
+
+let KEYS = [];
+function buildKeys(){
+  const max = document.documentElement.scrollHeight - innerHeight;
+  KEYS = SECTIONS.map((id, i) => {
+    const el = document.getElementById(id);
+    const centre = el.offsetTop + el.offsetHeight/2 - innerHeight/2;
+    return { p: max > 0 ? THREE.MathUtils.clamp(centre/max, 0, 1) : i/(SECTIONS.length-1), ...POSES[i] };
+  });
+  KEYS[0].p = 0;
+  KEYS[KEYS.length-1].p = 1;
+  // guarantee the fractions climb, otherwise the search below misbehaves
+  for (let i=1;i<KEYS.length;i++) if (KEYS[i].p <= KEYS[i-1].p) KEYS[i].p = KEYS[i-1].p + 0.001;
+}
+
+const vPos = new THREE.Vector3(), vLook = new THREE.Vector3();
+const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
+const ease = t => t*t*(3-2*t);
+
+function sampleCamera(p){
+  let i = 0;
+  while (i < KEYS.length-2 && p > KEYS[i+1].p) i++;
+  const a = KEYS[i], b = KEYS[i+1];
+  const t = ease(THREE.MathUtils.clamp((p - a.p)/(b.p - a.p), 0, 1));
+  tmpA.fromArray(a.pos); tmpB.fromArray(b.pos); vPos.copy(tmpA).lerp(tmpB, t);
+  tmpA.fromArray(a.look); tmpB.fromArray(b.look); vLook.copy(tmpA).lerp(tmpB, t);
+}
+
+/* ------------------------------------------------------------------ *
+ *  Scroll + pointer                                                   *
+ * ------------------------------------------------------------------ */
+let target = 0, prog = 0, mx = 0, my = 0, tmx = 0, tmy = 0;
+const hint  = document.getElementById('hint');
+const scrim = document.getElementById('scrim');
+
+function readScroll(){
+  const max = document.documentElement.scrollHeight - innerHeight;
+  target = max > 0 ? THREE.MathUtils.clamp(scrollY / max, 0, 1) : 0;
+  if (hint) hint.style.opacity = target > 0.02 ? '0' : '1';
+  // the two centred sections do not need the left scrim
+  if (scrim && KEYS.length){
+    const dim = target > KEYS[0].p + 0.06 && target < KEYS[4].p + 0.07;
+    scrim.classList.toggle('on', dim);
+  }
+}
+addEventListener('scroll', readScroll, { passive:true });
+buildKeys();
+readScroll();
+
+if (!reduced){
+  addEventListener('pointermove', e => {
+    tmx = (e.clientX / innerWidth  - 0.5) * 2;
+    tmy = (e.clientY / innerHeight - 0.5) * 2;
+  }, { passive:true });
+}
+
+addEventListener('resize', () => {
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  buildKeys();
+  readScroll();
+}, { passive:true });
+
+/* ------------------------------------------------------------------ *
+ *  Text reveals                                                       *
+ * ------------------------------------------------------------------ */
+const io = new IntersectionObserver(entries => {
+  entries.forEach(en => { if (en.isIntersecting) en.target.classList.add('in'); });
+}, { threshold:0.25 });
+document.querySelectorAll('.fade').forEach(el => io.observe(el));
+
+/* ------------------------------------------------------------------ *
+ *  Loop                                                               *
+ * ------------------------------------------------------------------ */
+const clock = new THREE.Clock();
+let raf = 0;
+
+function frame(){
+  raf = requestAnimationFrame(frame);
+  const t = clock.getElapsedTime();
+
+  prog += (target - prog) * (reduced ? 1 : 0.075);
+  mx   += (tmx - mx) * 0.05;
+  my   += (tmy - my) * 0.05;
+
+  sampleCamera(prog);
+  camera.position.set(vPos.x + mx*0.85, vPos.y - my*0.55, vPos.z);
+  camera.lookAt(vLook);
+
+  // Only draw the set the camera is actually near. Keeps distant props from
+  // showing through the hero bottle, and keeps the frame rate up.
+  if (KEYS.length === 6){
+    hero.visible  = prog < KEYS[2].p;
+    ring.visible  = prog > KEYS[1].p - 0.04 && prog < KEYS[4].p;
+    helix.visible = prog > KEYS[2].p - 0.02 && prog < KEYS[5].p;
+    shelf.visible = prog > KEYS[3].p - 0.02;
+  }
+
+  skyUniforms.uTime.value = t;
+  skyUniforms.uProg.value = prog;
+
+  hero.rotation.y = t*0.17 + prog*2.2;
+  hero.position.y = Math.sin(t*0.55)*0.14;
+  hero.children.forEach(c => { if (c.material?.uniforms?.uTime) c.material.uniforms.uTime.value = t; });
+
+  micro.material.uniforms.uTime.value = t;
+  micro.rotation.z = t*0.022;
+
+  ring.rotation.z = t*0.07;
+  ring.children.forEach((o,i) => {
+    o.material.uniforms.uTime.value = t;
+    o.position.z = Math.sin(o.userData.a*2 + t*0.5)*2.2;
+    o.rotation.x = t*0.3 + i;
+    o.rotation.y = t*0.21 + i;
+  });
+
+  helix.material.uniforms.uTime.value = t;
+  helix.rotation.z = t*0.05;
+
+  shelf.rotation.y = Math.sin(t*0.25)*0.12;
+  shelf.children.forEach((b,i) => {
+    b.rotation.y = t*0.3 + i*2.1;
+    b.position.y = Math.sin(t*0.6 + i)*0.1;
+    b.children.forEach(c => { if (c.material?.uniforms?.uTime) c.material.uniforms.uTime.value = t; });
+  });
+
+  renderer.render(scene, camera);
+}
+frame();
+
+// Stop drawing when the tab is hidden, and never start a second loop.
+let running = true;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden){ running = false; cancelAnimationFrame(raf); }
+  else if (!running){ running = true; frame(); }
+});
+
+// Web fonts change section heights, so measure again once they land.
+addEventListener('load', () => { buildKeys(); readScroll(); });
+if (document.fonts?.ready) document.fonts.ready.then(() => { buildKeys(); readScroll(); });
+
+// Smooth in-page nav without hijacking the wheel.
+document.querySelectorAll('a[href^="#"]').forEach(a => {
+  a.addEventListener('click', e => {
+    const el = document.querySelector(a.getAttribute('href'));
+    if (!el) return;
+    e.preventDefault();
+    el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block:'start' });
+  });
+});
+</script>
+</body>
+</html>
